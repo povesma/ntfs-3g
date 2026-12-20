@@ -182,6 +182,22 @@ static const char *last_sector_error =
 "   or the partition table is corrupt (partition is smaller than NTFS),\n"
 "   or the NTFS boot sector is corrupt (NTFS size is not valid).\n";
 
+/* Decode a record size; reject zero, non powers of 2 and sizes over 2MB. */
+static int ntfs_record_size(s8 c, u8 cluster_size_bits, u32 *size)
+{
+	u64 sz;
+
+	if (c < 0)
+		sz = (-c < 32) ? (1ULL << -c) : 0;
+	else
+		sz = (cluster_size_bits < 32)
+			? ((u64)c << cluster_size_bits) : 0;
+	if (!sz || (sz & (sz - 1)) || (sz > NTFS_MAX_CLUSTER_SIZE))
+		return -1;
+	*size = (u32)sz;
+	return 0;
+}
+
 /**
  * ntfs_boot_sector_parse - setup an ntfs volume from an ntfs boot sector
  * @vol:	ntfs_volume to setup
@@ -283,13 +299,10 @@ int ntfs_boot_sector_parse(ntfs_volume *vol, const NTFS_BOOT_SECTOR *bs)
 	 * min bytes. Then:
 	 *	 mft_record_size = 2^(-clusters_per_mft_record) bytes.
 	 */
-	if (c < 0)
-		vol->mft_record_size = 1 << -c;
-	else
-		vol->mft_record_size = c << vol->cluster_size_bits;
-	if (vol->mft_record_size & (vol->mft_record_size - 1)) {
-		ntfs_log_error("mft_record_size (%d) is not a power of 2.\n",
-			       vol->mft_record_size);
+	if (ntfs_record_size(c, vol->cluster_size_bits,
+			&vol->mft_record_size)) {
+		ntfs_log_error("ClustersPerMftRecord (%d) gives an invalid "
+			       "mft record size.\n", c);
 		return -1;
 	}
 	vol->mft_record_size_bits = ffs(vol->mft_record_size) - 1;
@@ -298,10 +311,12 @@ int ntfs_boot_sector_parse(ntfs_volume *vol, const NTFS_BOOT_SECTOR *bs)
 	/* Same as above for INDX record. */
 	c = bs->clusters_per_index_record;
 	ntfs_log_debug("ClustersPerINDXRecord = 0x%x\n", c);
-	if (c < 0)
-		vol->indx_record_size = 1 << -c;
-	else
-		vol->indx_record_size = c << vol->cluster_size_bits;
+	if (ntfs_record_size(c, vol->cluster_size_bits,
+			&vol->indx_record_size)) {
+		ntfs_log_error("ClustersPerINDXRecord (%d) gives an invalid "
+			       "index record size.\n", c);
+		return -1;
+	}
 	vol->indx_record_size_bits = ffs(vol->indx_record_size) - 1;
 	ntfs_log_debug("INDXRecordSize = 0x%x\n", (unsigned)vol->indx_record_size);
 	ntfs_log_debug("INDXRecordSizeBits = %u\n", vol->indx_record_size_bits);
