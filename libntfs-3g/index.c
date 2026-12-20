@@ -540,10 +540,13 @@ int ntfs_index_entry_inconsistent(const INDEX_ENTRY *ie,
 
 	} else
 		if (collation_rule == COLLATION_FILE_NAME) {
-			if ((offsetof(INDEX_ENTRY, key.file_name.file_name)
+			/* Check the fixed part fits before reading file_name_length. */
+			if ((le16_to_cpu(ie->length)
+				    < offsetof(INDEX_ENTRY, key.file_name.file_name))
+			    || ((offsetof(INDEX_ENTRY, key.file_name.file_name)
 				    + ie->key.file_name.file_name_length
 						* sizeof(ntfschar))
-				> le16_to_cpu(ie->length)) {
+				> le16_to_cpu(ie->length))) {
 				ntfs_log_error("File name overflow from index"
 					" entry in inode %lld\n",
 					(long long)inum);
